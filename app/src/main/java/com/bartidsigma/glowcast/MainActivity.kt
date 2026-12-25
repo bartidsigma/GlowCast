@@ -42,7 +42,7 @@ class MainActivity : ComponentActivity() {
         var json by remember { mutableStateOf<String?>(null) }
         var msg by remember { mutableStateOf("") }
         var glow by remember { mutableStateOf(Color(0xFF7C5CFF)) }
-        val colors = listOf("red" to Color(0xFFFF4D5E), "green" to Color(0xFF3DDC84),
+        val colors = mapOf("red" to Color(0xFFFF4D5E), "green" to Color(0xFF3DDC84),
             "blue" to Color(0xFF3D7BFF), "white" to Color(0xFFF5F5FF))
         val scope = rememberCoroutineScope()
         fun update(list: List<Btn>) { buttons = list; scope.launch { save(this@MainActivity, list) } }
