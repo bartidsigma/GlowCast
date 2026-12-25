@@ -12,6 +12,16 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.foundation.background
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.launch
 
@@ -20,7 +30,8 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         if (Build.VERSION.SDK_INT >= 33) requestPermissions(arrayOf("android.permission.POST_NOTIFICATIONS"), 1)
         val hasIr = getSystemService(ConsumerIrManager::class.java)?.hasIrEmitter() == true
-        setContent { MaterialTheme(darkColorScheme()) { Surface(Modifier.fillMaxSize()) { App(hasIr) } } }
+        setContent { MaterialTheme(darkColorScheme(primary = Color(0xFF9F8CFF), background = Color(0xFF0D0B1A),
+            surface = Color(0xFF0D0B1A), secondaryContainer = Color(0xFF302A52))) { Surface(Modifier.fillMaxSize()) { App(hasIr) } } }
     }
 
     @Composable
@@ -30,31 +41,73 @@ class MainActivity : ComponentActivity() {
         var edited by remember { mutableStateOf<Btn?>(null) }
         var json by remember { mutableStateOf<String?>(null) }
         var msg by remember { mutableStateOf("") }
+        var glow by remember { mutableStateOf(Color(0xFF7C5CFF)) }
+        val colors = listOf("red" to Color(0xFFFF4D5E), "green" to Color(0xFF3DDC84),
+            "blue" to Color(0xFF3D7BFF), "white" to Color(0xFFF5F5FF))
         val scope = rememberCoroutineScope()
         fun update(list: List<Btn>) { buttons = list; scope.launch { save(this@MainActivity, list) } }
         LaunchedEffect(Unit) { buttons = load(this@MainActivity) }
 
-        Column(Modifier.safeDrawingPadding().verticalScroll(rememberScrollState()).padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Text("GlowCast", style = MaterialTheme.typography.headlineMedium)
-            if (!hasIr) Text("Ten telefon nie ma nadajnika IR, więc nie steruje lampkami. " +
-                "Zainstaluj aplikację na telefonie z IR i uruchom tam most.")
-            Row { Switch(editMode, { editMode = it }); Text("  Edycja kodów") }
-            buttons.chunked(2).forEach { row ->
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    row.forEach { b ->
-                        Button({ if (editMode) { edited = b } else { msg = send(this@MainActivity, b) } },
-                            Modifier.weight(1f), enabled = editMode || hasIr) { Text(b.label) }
-                    }
+        // Jedna akcja dla wszystkich przycisków: w edycji otwiera edytor, inaczej wysyła kod
+        fun tap(b: Btn) {
+            if (editMode) { edited = b; return }
+            msg = send(this@MainActivity, b)
+            if (msg == "OK") colors[b.id]?.let { glow = it } // poświata pokazuje ostatni kolor
+        }
+        val on = editMode || hasIr
+        fun find(id: String) = buttons.find { it.id == id }
+
+        // Funkcja rysuje rząd z listy id, więc układ pilota opisujemy danymi, nie kopiując kodu
+        @Composable fun keys(vararg ids: String) = Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            ids.mapNotNull(::find).forEach { b ->
+                FilledTonalButton({ tap(b) }, Modifier.weight(1f).height(56.dp), enabled = on,
+                    shape = RoundedCornerShape(18.dp), contentPadding = PaddingValues(4.dp)) { Text(b.label, maxLines = 1) }
+            }
+        }
+        @Composable fun panel(title: String, body: @Composable ColumnScope.() -> Unit) =
+            Column(Modifier.fillMaxWidth().background(Color(0xFF1B1830), RoundedCornerShape(24.dp)).padding(16.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Text(title, style = MaterialTheme.typography.titleMedium)
+                body()
+            }
+
+        // Gradient animuje się po zmianie koloru, co potwierdza wysłanie polecenia
+        val halo by animateColorAsState(glow, label = "halo")
+        Column(Modifier.background(Brush.verticalGradient(listOf(halo.copy(alpha = .35f), Color.Transparent), endY = 700f))
+            .safeDrawingPadding().verticalScroll(rememberScrollState()).padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(14.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text("GlowCast", Modifier.weight(1f), style = MaterialTheme.typography.headlineLarge,
+                    fontWeight = FontWeight.Bold)
+                FilterChip(editMode, { editMode = !editMode }, { Text("Edycja kodów") })
+            }
+            if (!hasIr) Text("Ten telefon nie ma IR. Zainstaluj GlowCast na telefonie z IR i uruchom tam most.")
+            if (msg.isNotEmpty()) Text(if (msg == "OK") "Wysłano" else msg, color = MaterialTheme.colorScheme.primary)
+            panel("Zasilanie i jasność") { keys("on", "off"); keys("down", "up") }
+            panel("Kolor") {
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                    colors.forEach { (id, c) -> find(id)?.let { b ->
+                        Button({ tap(b) }, Modifier.size(60.dp).semantics { contentDescription = b.label },
+                            enabled = on, shape = CircleShape,
+                            colors = ButtonDefaults.buttonColors(containerColor = c,
+                                disabledContainerColor = c.copy(alpha = .3f))) {}
+                    } }
                 }
             }
-            Text(msg)
-            OutlinedButton({ json = toJson(buttons) }) { Text("Eksport / import JSON") }
-            if (hasIr) {
-                Button({ startForegroundService(Intent(this@MainActivity, BridgeService::class.java)) }) { Text("Uruchom most IR") }
-                OutlinedButton({ stopService(Intent(this@MainActivity, BridgeService::class.java)) }) { Text("Zatrzymaj most") }
-                Text("Adres:\n${ips()}\nPIN: ${pin(this@MainActivity)}")
+            panel("Efekty") { keys("flash", "fade", "smooth"); keys("slower", "faster") }
+            // Przyciski dodane przez JSON też muszą być widoczne
+            val extra = buttons.filter { x -> defaults().none { it.id == x.id } }
+            if (extra.isNotEmpty()) panel("Własne") {
+                extra.chunked(2).forEach { row -> keys(*row.map { it.id }.toTypedArray()) }
             }
+            if (hasIr) panel("Sterowanie z komputera") {
+                Text("${ips()}\nPIN: ${pin(this@MainActivity)}")
+                Button({ startForegroundService(Intent(this@MainActivity, BridgeService::class.java)) },
+                    Modifier.fillMaxWidth()) { Text("Uruchom most") }
+                OutlinedButton({ stopService(Intent(this@MainActivity, BridgeService::class.java)) },
+                    Modifier.fillMaxWidth()) { Text("Zatrzymaj most") }
+            }
+            TextButton({ json = toJson(buttons) }) { Text("Eksport / import JSON") }
         }
 
         edited?.let { start ->

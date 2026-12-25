@@ -8,7 +8,7 @@ android {
     compileSdk = 36
     defaultConfig {
         applicationId = "com.bartidsigma.glowcast"
-        minSdk = 26; targetSdk = 36; versionCode = 1; versionName = "1.0"
+        minSdk = 26; targetSdk = 36; versionCode = 2; versionName = "1.1"
     }
     // Stały klucz debug: bez tego każdy build w CI miałby inny podpis
     // i Android odmówiłby aktualizacji zainstalowanej aplikacji.
